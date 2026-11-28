@@ -323,7 +323,7 @@ func (t *T) extend(o obs.Id, mps []z.Lit) (obRes, obs.Id) {
 			}
 		}
 	}
-	ini := t.findInit()
+	ini := t.findInit(ms)
 	if len(ms) == 0 {
 		// yes this can happen
 		//log.Fatalf("zero j of %v\n", t.obs.ms(o))
@@ -399,16 +399,19 @@ func (t *T) handleObIndGnr(o obs.Id) {
 	}
 }
 
-// find a latch whose current sat valuation violates init condition.
-// when this is true, and we block the state, then the resulting blocking
-// clause will be satisfiable by all initial states.  When this is false,
-// we have found a trace.
-func (t *T) findInit() z.Lit {
+// findInit finds a literal of the cube ms that no initial state satisfies.
+// With it, a clause that blocks the cube holds of every initial state.
+// Where there is none, the cube has an initial state in it, and every
+// state of the cube steps into its parent: there is a trace.
+//
+// The literal has to be one of the cube's. Generalisation falls back on it
+// when what it keeps of the cube no longer excludes the initial states,
+// and the clause it then learns is kept by a step only because the cube
+// implies it. A literal of the state that justification left out of the
+// cube does not give that, and sift later finds the clause not kept.
+func (t *T) findInit(ms []z.Lit) z.Lit {
 	var res z.Lit
-	for _, m := range t.trans.Latches {
-		if !t.sat.Value(m) {
-			m = m.Not()
-		}
+	for _, m := range ms {
 		if t.initVals[m.Var()]+m.Sign() == 0 {
 			res = m
 			break

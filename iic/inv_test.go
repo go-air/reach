@@ -123,7 +123,6 @@ func TestOutputs(t *testing.T) {
 	for _, inits := range []bool{false, true} {
 		r := rand.New(rand.NewSource(7))
 		var n, reachable, proved [2]int
-		sifts := 0
 		for it := 0; it < 3000; it++ {
 			rr := rand.New(rand.NewSource(r.Int63()))
 			nIn, nL, nG := rr.Intn(3), 1+rr.Intn(5), rr.Intn(8)
@@ -139,7 +138,7 @@ func TestOutputs(t *testing.T) {
 			mc := iic.New(s, bad)
 			res, ok := try(mc)
 			if !ok {
-				sifts++ // TestSiftPanic
+				t.Errorf("%s: Try panicked", id)
 				continue
 			}
 			out := &reach.Output{}
@@ -181,48 +180,17 @@ func TestOutputs(t *testing.T) {
 				t.Errorf("%s: %v\n%s", id, err, dump(s, bad))
 			}
 		}
-		t.Logf("inits=%t: bad over latches: %d systems, %d reachable, %d proved; bad over an input: %d, %d, %d; %d not answered (TestSiftPanic)",
-			inits, n[0], reachable[0], proved[0], n[1], reachable[1], proved[1], sifts)
+		t.Logf("inits=%t: bad over latches: %d systems, %d reachable, %d proved; bad over an input: %d, %d, %d",
+			inits, n[0], reachable[0], proved[0], n[1], reachable[1], proved[1])
 	}
 }
 
-// try is Try, and whether it answered: on rare circuits with latches that
-// start true it panics in sift (TestSiftPanic).
+// try is Try, and whether it answered and did not panic.
 func try(mc *iic.T) (res int, ok bool) {
 	defer func() {
 		if e := recover(); e != nil {
-			if e != "wilma!" {
-				panic(e)
-			}
 			ok = false
 		}
 	}()
 	return mc.Try(), true
-}
-
-// TestSiftPanic is the smallest circuit found on which Try panics in sift
-// ("wilma!"): a clause being pushed is found not to be kept by a step. No
-// input matters and bad is a latch; m6 is always true, so bad is never
-// reached. It does not panic with ConsecuSift, Justify or DeepObs off. It
-// is there before the changes this file tests, and is not fixed by them.
-func TestSiftPanic(t *testing.T) {
-	s := logic.NewS()
-	_ = s.Lit()
-	m3 := s.Latch(s.T)
-	m4 := s.Latch(s.F)
-	m5 := s.Latch(s.T)
-	m6 := s.Latch(s.T)
-	g7 := s.And(m4, m6.Not())
-	g8 := s.And(m6.Not(), g7.Not())
-	g9 := s.And(m5.Not(), m6.Not())
-	g10 := s.And(m5.Not(), g9)
-	bad := s.Latch(s.F)
-	s.SetNext(m3, g7)
-	s.SetNext(m4, g8.Not())
-	s.SetNext(m5, g8.Not())
-	s.SetNext(m6, m6)
-	s.SetNext(bad, g10)
-	if _, ok := try(iic.New(s, bad)); !ok {
-		t.Skip("known: Try panics in sift on this circuit")
-	}
 }
