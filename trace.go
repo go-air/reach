@@ -95,8 +95,8 @@ func NewTraceBmc(u *logic.Roll, model inter.Model, ws ...z.Lit) (*Trace, []error
 			} else {
 				t = false
 			}
-			vsA[m.Var()] = t
 		}
+		vsA[m.Var()] = t
 	}
 	for d := 0; d < N; d++ {
 		for _, m := range res.Inputs {
