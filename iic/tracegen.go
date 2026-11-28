@@ -35,18 +35,26 @@ type traceGen struct {
 	obs       *obs.Set
 	init, bad z.Lit
 	badPrime  z.Lit
-	sat       *satmon
-	hd        obs.Id
+	// watch is the bad literal the trace is of. With regBad, bad is a
+	// latch that takes watch's value a step later, and the trace ends a
+	// step before that latch is true: at the step where watch is.
+	watch  z.Lit
+	regBad bool
+	sat    *satmon
+	hd     obs.Id
 }
 
 func (g *traceGen) build() (*reach.Trace, error) {
-	trace := reach.NewTraceLen(g.trans, g.orgLen, g.bad)
+	trace := reach.NewTraceLen(g.trans, g.orgLen, g.watch)
 	obA := g.hd
 	vals := make([]bool, g.trans.Len()) // latch values
 	// first set initial states.
 	g.sat.Assume(g.init)
 	obB := g.obs.Parent(obA)
 	for obA != 0 {
+		if g.regBad && g.obs.IsRoot(obA) {
+			break // the step at which only the latch is true
+		}
 		if debugTraceGen {
 			fmt.Printf("doing trace step k=%d d=%d\n", g.obs.K(obA), g.obs.DistToBad(obA))
 		}

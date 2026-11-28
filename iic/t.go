@@ -48,14 +48,38 @@ type T struct {
 	startTime time.Time
 	blockTime time.Duration
 	traceHd   obs.Id
-	mps       []z.Lit // scratch primes to justify
-	initVals  []int8
-	learnts   int64
+	// orgBad is the bad literal New was given. Where it depends on an
+	// input it is not a predicate on states, and what is checked is a
+	// latch that holds it a step later (regBad); bad is then that latch.
+	orgBad   z.Lit
+	regBad   bool
+	mps      []z.Lit // scratch primes to justify
+	initVals []int8
+	learnts  int64
 }
 
 // New creates a new incremental inductive model checker from a transition
 // system and bad state literal.
+//
+// New works on a copy of trans: the circuit it is given is left as it was.
+// Literals in what Try and FillOutput give are literals of that circuit.
+//
+// bad may depend on inputs. The checker is about predicates on states, so
+// where it does, New checks a latch that starts false and takes the value
+// of bad: the latch is true at one step exactly when bad was at the step
+// before, under some inputs. Nothing of that latch is in the output: a
+// trace ends at the step where bad is true, and an invariant is over the
+// latches of trans, with "invariant and bad" unsatisfiable.
 func New(trans *logic.S, bad z.Lit) *T {
+	trans = trans.Copy()
+	orgLen := trans.Len()
+	orgBad := bad
+	regBad := dependsOnInput(trans, bad)
+	if regBad {
+		b := trans.Latch(trans.F)
+		trans.SetNext(b, bad)
+		bad = b
+	}
 	init := trans.T
 	initVals := make([]int8, trans.Len())
 	if debugState {
@@ -82,7 +106,7 @@ func New(trans *logic.S, bad z.Lit) *T {
 		}
 		trans.SetInit(m, z.LitNull)
 	}
-	res := &T{trans: trans, init: init, bad: bad, orgTransLen: trans.Len(),
+	res := &T{trans: trans, init: init, bad: bad, orgBad: orgBad, regBad: regBad, orgTransLen: orgLen,
 		sat: gini.NewVc(trans.Len()+16384, trans.Len()+16384)}
 	res.lits = lits.New()
 	res.initVals = initVals
@@ -100,7 +124,7 @@ func New(trans *logic.S, bad z.Lit) *T {
 	res.justifier = newJustifier(trans)
 	res.pushes = newNp(res.cnf, res.propSat, res.primer, res.obs, res.initVals, res.init, res.bad)
 	res.preproc = newPp(res.trans, res.bad)
-	res.rResult = &reach.Result{M: res.bad}
+	res.rResult = &reach.Result{M: res.orgBad}
 	res.maxDepth = 1 << 30
 	res.cnf.SetRemoveHook(func(f *cnf.T, c, by cnf.Id, k int) {
 		res.pushes.crmHook(f, c, by, k)
@@ -132,9 +156,9 @@ func (t *T) installOpts() {
 //
 // Try returns
 //
-//  1 if there is a trace to the bad state
-//  0 if timed out
-//  -1 if there cannot be a trace to the bad state
+//	1 if there is a trace to the bad state
+//	0 if timed out
+//	-1 if there cannot be a trace to the bad state
 func (t *T) Try() int {
 	t.installOpts()
 	if t.opts.Preprocess {
@@ -210,6 +234,9 @@ func (t *T) Try() int {
 			if t.obs.InitWit(nob) == z.LitNull || t.obs.K(nob) == 0 {
 				t.traceHd = nob
 				t.rResult.Depth = t.obs.DistToBad(nob)
+				if t.regBad {
+					t.rResult.Depth-- // the step in which the latch takes bad's value
+				}
 				t.rResult.SetReachable(nil)
 				return 1
 			}
@@ -296,7 +323,7 @@ func (t *T) extend(o obs.Id, mps []z.Lit) (obRes, obs.Id) {
 			}
 		}
 	}
-	ini := t.findInit()
+	ini := t.findInit(ms)
 	if len(ms) == 0 {
 		// yes this can happen
 		//log.Fatalf("zero j of %v\n", t.obs.ms(o))
@@ -372,16 +399,19 @@ func (t *T) handleObIndGnr(o obs.Id) {
 	}
 }
 
-// find a latch whose current sat valuation violates init condition.
-// when this is true, and we block the state, then the resulting blocking
-// clause will be satisfiable by all initial states.  When this is false,
-// we have found a trace.
-func (t *T) findInit() z.Lit {
+// findInit finds a literal of the cube ms that no initial state satisfies.
+// With it, a clause that blocks the cube holds of every initial state.
+// Where there is none, the cube has an initial state in it, and every
+// state of the cube steps into its parent: there is a trace.
+//
+// The literal has to be one of the cube's. Generalisation falls back on it
+// when what it keeps of the cube no longer excludes the initial states,
+// and the clause it then learns is kept by a step only because the cube
+// implies it. A literal of the state that justification left out of the
+// cube does not give that, and sift later finds the clause not kept.
+func (t *T) findInit(ms []z.Lit) z.Lit {
 	var res z.Lit
-	for _, m := range t.trans.Latches {
-		if !t.sat.Value(m) {
-			m = m.Not()
-		}
+	for _, m := range ms {
 		if t.initVals[m.Var()]+m.Sign() == 0 {
 			res = m
 			break
@@ -401,9 +431,12 @@ func (t *T) findInit() z.Lit {
 // -1 if (1) and (2) hold
 func (t *T) ckInit() int {
 	// TBD: make a trace ok to generate from sat.
-	t.sat.Assume(t.init)
-	t.sat.Assume(t.bad)
-	res := t.callSat()
+	res := -1
+	if !t.regBad { // a registered bad is false in every initial state
+		t.sat.Assume(t.init)
+		t.sat.Assume(t.bad)
+		res = t.callSat()
+	}
 	switch res {
 	case 0:
 		return 0
@@ -416,7 +449,10 @@ func (t *T) ckInit() int {
 			}
 			ms = append(ms, m)
 		}
-		t.traceHd = t.obs.Extend(t.obs.Root(), ms, 0)
+		// the root is the bad state itself, at distance 0: the trace is
+		// one state, initial and bad.
+		_ = ms
+		t.traceHd = t.obs.Root()
 		return 1
 	}
 	t.sat.Assume(t.init)
@@ -440,8 +476,10 @@ func (t *T) ckInit() int {
 		}
 		ms = append(ms, m)
 	}
-	p := t.obs.Extend(t.obs.Root(), ns, z.LitNull)
-	t.traceHd = t.obs.Extend(p, ms, z.LitNull)
+	// an initial state one step from the bad state: one obligation, whose
+	// parent is the root.
+	_ = ns
+	t.traceHd = t.obs.Extend(t.obs.Root(), ms, z.LitNull)
 	return 1
 }
 
@@ -498,13 +536,33 @@ func (t *T) FillOutput(o *reach.Output) {
 	if t.rResult.IsUnreachable() {
 		t.cnf.Simplify(t.cnf.K())
 		t.cnf.Forall(t.cnf.K(), func(f *cnf.T, c cnf.Id) {
-			for _, m := range t.cnf.Lits(c) {
+			ms := t.cnf.Lits(c)
+			if t.regBad {
+				// The invariant implies the latch is false, so the
+				// invariant with the latch false is the invariant with the
+				// latch projected out: a clause with the latch negated is
+				// true, and from any other the latch is dropped.
+				for _, m := range ms {
+					if m == t.bad.Not() {
+						return
+					}
+				}
+			}
+			for _, m := range ms {
+				if t.regBad && m == t.bad {
+					continue
+				}
 				t.rResult.Add(m)
 			}
 			t.rResult.Add(0)
 		})
-		t.rResult.Add(t.bad.Not())
-		t.rResult.Add(0)
+		if !t.regBad {
+			// bad is a predicate on states, and its negation a clause.
+			// Otherwise the invariant has only that "invariant and bad"
+			// is unsatisfiable.
+			t.rResult.Add(t.bad.Not())
+			t.rResult.Add(0)
+		}
 	} else if t.rResult.IsReachable() {
 		tr, terr := t.buildTrace()
 		if terr != nil {
@@ -522,6 +580,8 @@ func (t *T) buildTrace() (*reach.Trace, error) {
 		primer:   t.primer,
 		init:     t.init,
 		bad:      t.bad,
+		watch:    t.orgBad,
+		regBad:   t.regBad,
 		badPrime: t.badPrime,
 		hd:       t.traceHd,
 		obs:      t.obs,
@@ -581,4 +641,27 @@ func (t *T) callSat() int {
 		return 0
 	}
 	return t.sat.Try(dur)
+}
+
+// dependsOnInput says whether m is a function of some input of s, and so
+// not of the latches alone.
+func dependsOnInput(s *logic.S, m z.Lit) bool {
+	seen := make([]bool, s.Len())
+	var rec func(m z.Lit) bool
+	rec = func(m z.Lit) bool {
+		v := m.Var()
+		if seen[v] {
+			return false
+		}
+		seen[v] = true
+		switch s.Type(m) {
+		case logic.SInput:
+			return true
+		case logic.SAnd:
+			a, b := s.Ins(m)
+			return rec(a) || rec(b)
+		}
+		return false
+	}
+	return rec(m)
 }
