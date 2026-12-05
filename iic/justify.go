@@ -19,11 +19,12 @@ type justifier struct {
 	trans          *logic.S
 	marks          []int8
 	latchInfluence []uint32
+	rnd            *rand.Rand
 }
 
 func newJustifier(trans *logic.S) *justifier {
 	N := trans.Len()
-	res := &justifier{trans: trans}
+	res := &justifier{trans: trans, rnd: newRnd(DefaultSeed)}
 	res.marks = make([]int8, N)
 	res.latchInfluence = make([]uint32, N)
 	for v := z.Var(2); v < z.Var(N); v++ {
@@ -110,7 +111,7 @@ func (j *justifier) justifyRec(dst []z.Lit, m z.Lit, model inter.Model) []z.Lit 
 		if j.latchInfluence[a.Var()] > j.latchInfluence[b.Var()] {
 			a, b = b, a
 		} else if j.latchInfluence[a.Var()] == j.latchInfluence[b.Var()] {
-			if rand.Intn(2) == 1 {
+			if j.rnd.Intn(2) == 1 {
 				a, b = b, a
 			}
 		}

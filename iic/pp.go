@@ -55,6 +55,7 @@ type pp struct {
 	dms    []int
 
 	verbose bool
+	rnd     *rand.Rand
 }
 
 func newPp(trans *logic.S, bad z.Lit) *pp {
@@ -66,6 +67,7 @@ func newPp(trans *logic.S, bad z.Lit) *pp {
 	for i := range res.totry {
 		res.totry[i] = true
 	}
+	res.rnd = newRnd(DefaultSeed)
 	res.lits = lits.New()
 	res.findFrozen()
 	res.todo = queue.New(trans.Len())
@@ -321,7 +323,7 @@ func (p *pp) findFrozen() {
 func (p *pp) selectRandElim() (z.Lit, int, int) {
 	count := 0
 	for count < 1024 {
-		cand := z.Var(rand.Intn(p.trans.Len()-1)) + 1
+		cand := z.Var(p.rnd.Intn(p.trans.Len()-1)) + 1
 		if p.frozen[cand] {
 			count++
 			continue
@@ -380,7 +382,7 @@ func (p *pp) selectElimRec(marks []bool, m z.Lit, dcp, dmp *int, resp *z.Lit, de
 		*dmp = dm
 		*resp = m
 	} else if dc == *dcp && dm == *dmp {
-		if rand.Intn(3) == 1 {
+		if p.rnd.Intn(3) == 1 {
 			*resp = m
 		}
 	}

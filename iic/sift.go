@@ -35,10 +35,11 @@ type sifter struct {
 	pri      *reach.Primer
 	initVals []int8
 	ms, ns   []z.Lit
+	rnd      *rand.Rand
 }
 
-func newSifter(f *cnf.T, sat *satmon, pri *reach.Primer, iv []int8) *sifter {
-	return &sifter{cnf: f, sat: sat, pri: pri, initVals: iv}
+func newSifter(f *cnf.T, sat *satmon, pri *reach.Primer, iv []int8, rnd *rand.Rand) *sifter {
+	return &sifter{cnf: f, sat: sat, pri: pri, initVals: iv, rnd: rnd}
 }
 
 func (s *sifter) sift(dst []z.Lit, c cnf.Id) (toAdd []z.Lit, timeOk bool) {
@@ -89,7 +90,7 @@ func (s *sifter) sift(dst []z.Lit, c cnf.Id) (toAdd []z.Lit, timeOk bool) {
 			}
 		}
 		s.ms, s.ns = s.ns, s.ms
-		rand.Shuffle(len(s.ms), func(i, j int) {
+		s.rnd.Shuffle(len(s.ms), func(i, j int) {
 			s.ms[i], s.ms[j] = s.ms[j], s.ms[i]
 		})
 	}

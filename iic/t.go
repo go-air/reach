@@ -6,6 +6,7 @@ package iic
 import (
 	"fmt"
 	"log"
+	"math/rand"
 	"os"
 	"time"
 
@@ -42,6 +43,9 @@ type T struct {
 	justifier *justifier
 
 	opts *Options
+	// rnd is the one source every random choice of this checker is drawn
+	// from. Try seeds it from the options.
+	rnd *rand.Rand
 
 	maxDepth  int
 	deadLine  time.Time
@@ -125,6 +129,11 @@ func New(trans *logic.S, bad z.Lit) *T {
 	res.pushes = newNp(res.cnf, res.propSat, res.primer, res.obs, res.initVals, res.init, res.bad)
 	res.preproc = newPp(res.trans, res.bad)
 	res.rResult = &reach.Result{M: res.orgBad}
+	res.rnd = newRnd(res.opts.Seed)
+	res.gnrl.rnd = res.rnd
+	res.justifier.rnd = res.rnd
+	res.pushes.rnd = res.rnd
+	res.preproc.rnd = res.rnd
 	res.maxDepth = 1 << 30
 	res.cnf.SetRemoveHook(func(f *cnf.T, c, by cnf.Id, k int) {
 		res.pushes.crmHook(f, c, by, k)
@@ -138,6 +147,7 @@ func (t *T) Options() *Options {
 }
 
 func (t *T) installOpts() {
+	t.rnd.Seed(t.opts.Seed)
 	t.preproc.verbose = t.opts.Verbose
 	if t.opts.DeepObs {
 		obs.Requeue = obs.RequeueLong

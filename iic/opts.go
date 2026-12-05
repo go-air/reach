@@ -19,7 +19,18 @@
 
 package iic
 
-import "time"
+import (
+	"math/rand"
+	"time"
+)
+
+// DefaultSeed is the seed NewOptions gives. It is an arbitrary fixed number.
+const DefaultSeed int64 = 3018560169
+
+// newRnd gives a source of the random choices a checker makes, from a seed.
+func newRnd(seed int64) *rand.Rand {
+	return rand.New(rand.NewSource(seed))
+}
 
 // Options for the IIC checker
 type Options struct {
@@ -35,6 +46,12 @@ type Options struct {
 	Justify         bool
 	DeepObs         bool
 	GnrlRemoveLits  bool
+	// Seed seeds the random choices the checker makes (the order literals
+	// are tried in, ties). A checker draws on a source of its own, seeded
+	// with Seed when Try starts: the same problem under the same options
+	// and seed is searched the same way every time, whatever else in the
+	// process draws random numbers.
+	Seed int64
 }
 
 // NewOptions gives a new Options object with
@@ -52,5 +69,6 @@ func NewOptions() *Options {
 		ConsecuSiftPull: true,
 		Justify:         true,
 		DeepObs:         true,
-		GnrlRemoveLits:  false}
+		GnrlRemoveLits:  false,
+		Seed:            DefaultSeed}
 }

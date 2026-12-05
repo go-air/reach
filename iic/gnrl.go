@@ -29,6 +29,7 @@ type gnrl struct {
 	initM    z.Lit
 
 	doRemoveLits bool
+	rnd          *rand.Rand
 
 	nLitsIn  int64
 	nSift    int64
@@ -40,7 +41,7 @@ type gnrl struct {
 }
 
 func newGnrl(sat *satmon, trans *logic.S, d *lits.T, obs *obs.Set, initVals []int8) *gnrl {
-	res := &gnrl{sat: sat, lits: d, obs: obs}
+	res := &gnrl{sat: sat, lits: d, obs: obs, rnd: newRnd(DefaultSeed)}
 	res.minSet = make([]int8, trans.Len())
 	res.initVals = initVals
 	return res
@@ -118,7 +119,7 @@ start:
 		}
 		return true
 	}
-	rand.Shuffle(len(g.ns), func(i, j int) {
+	g.rnd.Shuffle(len(g.ns), func(i, j int) {
 		g.ns[i], g.ns[j] = g.ns[j], g.ns[i]
 	})
 	for _, m := range g.ns {
@@ -141,7 +142,7 @@ func (g *gnrl) removeLits(primer *reach.Primer) (ok bool) {
 	g.nTryRm += int64(n)
 	failures := 0
 	for len(g.ns) > 1 && ok && failures <= n/3 {
-		guess := rand.Intn(len(g.ns)-1) + 1
+		guess := g.rnd.Intn(len(g.ns)-1) + 1
 		for j, m := range g.ns {
 			mp := primer.Prime(m)
 			if j == guess {
