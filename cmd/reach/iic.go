@@ -42,6 +42,7 @@ var iicOpts = struct {
 	ConsecSiftPull *bool
 	FilterObs      *bool
 	Preprocess     *bool
+	Seed           *int64
 }{}
 
 func initIic(cmd *subCmd) {
@@ -54,6 +55,7 @@ func initIic(cmd *subCmd) {
 	iicOpts.ConsecSiftPull = flags.Bool("pull", true, "do pulling with consecutive sifting.")
 	iicOpts.FilterObs = flags.Bool("filter", true, "filter proof obligations.")
 	iicOpts.Preprocess = flags.Bool("pp", true, "pre-process aig.")
+	iicOpts.Seed = flags.Int64("seed", iic.DefaultSeed, "seed of the checker's random choices.")
 	flags.StringVar(&outDir, "o", ".", "output directory")
 	flags.Usage = func() {
 		fmt.Println(cmd.Usage)
@@ -103,6 +105,7 @@ func doIicAiger(fn string, dur time.Duration) error {
 		opts.ConsecuSiftPull = *iicOpts.ConsecSiftPull
 		opts.FilterObs = *iicOpts.FilterObs
 		opts.MaxDepth = *iicOpts.MaxDepth
+		opts.Seed = *iicOpts.Seed
 
 		switch mc.Try() {
 		case 1:

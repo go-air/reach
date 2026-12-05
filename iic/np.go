@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/rand"
 
 	"github.com/go-air/gini/z"
 	"github.com/go-air/reach"
@@ -44,6 +45,8 @@ type np struct {
 	conSift     bool
 	conSiftPull bool
 
+	rnd *rand.Rand // each level's sifter draws on it
+
 	nBlock  int64
 	nExtend int64
 }
@@ -58,6 +61,7 @@ func newNp(cnf *cnf.T, sat *satmon, pri *reach.Primer, obs *obs.Set, initVals []
 	res.bad = bad
 	res.levels = make([]pl, 0, 1024)
 	res.initVals = initVals
+	res.rnd = newRnd(DefaultSeed)
 	return res
 }
 
@@ -132,7 +136,7 @@ func (p *np) push() {
 	p.levels = append(p.levels, pl{})
 	lvl := p.level(n)
 	lvl.k = n
-	lvl.sifter = newSifter(p.cnf, p.sat, p.pri, p.initVals)
+	lvl.sifter = newSifter(p.cnf, p.sat, p.pri, p.initVals, p.rnd)
 	p.k = 0
 	for i := range p.levels {
 		lvl := p.level(i)
